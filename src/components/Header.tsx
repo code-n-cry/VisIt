@@ -9,6 +9,8 @@ interface Props {
   onExport: () => void;
   onImport: (file: File) => void;
   onImportStatement: (file: File) => void;
+  onUndo: () => void;
+  canUndo: boolean;
   onReset: () => void;
 }
 
@@ -19,6 +21,8 @@ export function Header({
   onExport,
   onImport,
   onImportStatement,
+  onUndo,
+  canUndo,
   onReset,
 }: Props) {
   const [open, setOpen] = useState(false);
@@ -36,6 +40,9 @@ export function Header({
       </div>
 
       <div className="header-actions">
+        <button type="button" className="undo-btn" onClick={onUndo} disabled={!canUndo}>
+          Отменить
+        </button>
         <select
           className="select"
           style={{ width: "auto" }}

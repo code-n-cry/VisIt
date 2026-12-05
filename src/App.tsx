@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import "./App.css";
 import { useAppData } from "./hooks/useAppData";
 import { useExchangeRates } from "./hooks/useExchangeRates";
@@ -39,6 +39,8 @@ function App() {
   const auth = useAuth();
   const {
     data,
+    canUndo,
+    undo,
     syncStatus,
     syncError,
     cloudUpdatedAt,
@@ -67,6 +69,24 @@ function App() {
   const [importError, setImportError] = useState<string | null>(null);
   const [importNotice, setImportNotice] = useState<string | null>(null);
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "z" || event.shiftKey) return;
+      const target = event.target;
+      if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        (target instanceof HTMLElement && target.isContentEditable)
+      ) {
+        return;
+      }
+      event.preventDefault();
+      undo();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [undo]);
 
   const displayCurrency = data.settings?.displayCurrency ?? "USD";
   const { rates } = useExchangeRates(displayCurrency);
@@ -169,6 +189,8 @@ function App() {
         onExport={handleExport}
         onImport={handleImport}
         onImportStatement={handleImportStatement}
+        onUndo={undo}
+        canUndo={canUndo}
         onReset={resetAll}
       />
 

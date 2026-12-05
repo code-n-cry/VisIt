@@ -101,27 +101,52 @@ export function useAppData(userId: string | null) {
     };
   }, [data, userId]);
 
+  const historyRef = useRef<AppData[]>([]);
+  const [canUndo, setCanUndo] = useState(false);
+
+  const commit = useCallback((recipe: (current: AppData) => AppData) => {
+    const current = latestDataRef.current;
+    const next = recipe(current);
+    if (next === current) return;
+    historyRef.current.push(current);
+    if (historyRef.current.length > 40) historyRef.current.shift();
+    latestDataRef.current = next;
+    setCanUndo(true);
+    setData(next);
+  }, []);
+
+  const undo = useCallback(() => {
+    const previous = historyRef.current.pop();
+    if (!previous) {
+      setCanUndo(false);
+      return;
+    }
+    latestDataRef.current = previous;
+    setCanUndo(historyRef.current.length > 0);
+    setData(previous);
+  }, []);
+
   const setSettings = useCallback((settings: Settings) => {
-    setData((d) => ({ ...d, settings }));
+    commit((d) => ({ ...d, settings }));
   }, []);
 
   const addGroup = useCallback((name: string): Group => {
     const group: Group = { id: makeId(), name: name.trim() };
-    setData((d) => ({ ...d, groups: [...d.groups, group] }));
+    commit((d) => ({ ...d, groups: [...d.groups, group] }));
     return group;
   }, []);
 
   const editGroup = useCallback((id: string, name: string) => {
     const trimmed = name.trim();
     if (!trimmed) return;
-    setData((d) => ({
+    commit((d) => ({
       ...d,
       groups: d.groups.map((g) => (g.id === id ? { ...g, name: trimmed } : g)),
     }));
   }, []);
 
   const deleteGroup = useCallback((id: string) => {
-    setData((d) => ({
+    commit((d) => ({
       ...d,
       groups: d.groups.filter((g) => g.id !== id),
       entries: d.entries.map((e) => (e.groupId === id ? { ...e, groupId: null } : e)),
@@ -130,21 +155,21 @@ export function useAppData(userId: string | null) {
 
   const addCategory = useCallback((name: string, parentId: string | null = null): Category => {
     const category: Category = { id: makeId(), name: name.trim(), parentId, banned: false };
-    setData((d) => ({ ...d, categories: [...d.categories, category] }));
+    commit((d) => ({ ...d, categories: [...d.categories, category] }));
     return category;
   }, []);
 
   const editCategory = useCallback((id: string, name: string) => {
     const trimmed = name.trim();
     if (!trimmed) return;
-    setData((d) => ({
+    commit((d) => ({
       ...d,
       categories: d.categories.map((c) => (c.id === id ? { ...c, name: trimmed } : c)),
     }));
   }, []);
 
   const toggleCategoryBanned = useCallback((id: string) => {
-    setData((d) => ({
+    commit((d) => ({
       ...d,
       categories: d.categories.map((c) => (c.id === id ? { ...c, banned: !c.banned } : c)),
     }));
@@ -157,7 +182,7 @@ export function useAppData(userId: string | null) {
         id: makeId(),
         createdAt: entry.createdAt ?? new Date().toISOString(),
       };
-      setData((d) => ({ ...d, entries: [...d.entries, full] }));
+      commit((d) => ({ ...d, entries: [...d.entries, full] }));
     },
     [],
   );
@@ -169,26 +194,32 @@ export function useAppData(userId: string | null) {
       id: makeId(),
       createdAt: item.createdAt ?? createdAt,
     }));
-    setData((d) => ({ ...d, entries: [...d.entries, ...newEntries] }));
+    commit((d) => ({ ...d, entries: [...d.entries, ...newEntries] }));
   }, []);
 
   const importExpenses = useCallback(
-    (items: { category: string; name: string; amount: number; currency: string; createdAt: string }[]) => {
-      setData((d) => {
+    (items: { category: string; subcategory?: string; name: string; amount: number; currency: string; createdAt: string }[]) => {
+      const ordered = [...items].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.name.localeCompare(b.name, "ru"));
+      commit((d) => {
         const categories = [...d.categories];
-        const byName = new Map(categories.map((category) => [category.name.toLowerCase(), category]));
+        const byKey = new Map(categories.map((category) => [`${category.parentId ?? ""}:${category.name.toLowerCase()}`, category]));
+        const ensure = (name: string, parentId: string | null): Category => {
+          const key = `${parentId ?? ""}:${name.trim().toLowerCase()}`;
+          const existing = byKey.get(key);
+          if (existing) return existing;
+          const created: Category = { id: makeId(), name: name.trim(), parentId, banned: false };
+          categories.push(created);
+          byKey.set(key, created);
+          return created;
+        };
         const entries = [...d.entries];
-        for (const item of items) {
-          const key = item.category.trim().toLowerCase();
-          let category = byName.get(key);
-          if (!category) {
-            category = { id: makeId(), name: item.category.trim(), parentId: null, banned: false };
-            categories.push(category);
-            byName.set(key, category);
-          }
+        for (const item of ordered) {
+          const parent = ensure(item.category, null);
+          const subcategory = item.subcategory?.trim();
+          const leaf = subcategory ? ensure(subcategory, parent.id) : parent;
           entries.push({
             id: makeId(),
-            categoryId: category.id,
+            categoryId: leaf.id,
             groupId: null,
             name: item.name,
             amount: item.amount,
@@ -203,18 +234,18 @@ export function useAppData(userId: string | null) {
   );
 
   const deleteEntry = useCallback((id: string) => {
-    setData((d) => ({ ...d, entries: d.entries.filter((e) => e.id !== id) }));
+    commit((d) => ({ ...d, entries: d.entries.filter((e) => e.id !== id) }));
   }, []);
 
   const updateEntry = useCallback((id: string, updates: Partial<Omit<Entry, "id">>) => {
-    setData((d) => ({
+    commit((d) => ({
       ...d,
       entries: d.entries.map((entry) => (entry.id === id ? { ...entry, ...updates } : entry)),
     }));
   }, []);
 
   const deleteCategory = useCallback((id: string) => {
-    setData((d) => {
+    commit((d) => {
       const removedIds = new Set(getSubtreeIds(d.categories, id));
       return {
         ...d,
@@ -226,7 +257,7 @@ export function useAppData(userId: string | null) {
 
   /** Reparents a category under a new parent (or to the root when null), refusing moves that would create a cycle. */
   const moveCategory = useCallback((categoryId: string, newParentId: string | null) => {
-    setData((d) => {
+    commit((d) => {
       if (categoryId === newParentId) return d;
       const subtreeIds = new Set(getSubtreeIds(d.categories, categoryId));
       if (newParentId !== null && subtreeIds.has(newParentId)) return d;
@@ -240,7 +271,7 @@ export function useAppData(userId: string | null) {
   /** Moves a set of entries to a different (sub)category, for user-driven manual grouping. */
   const moveEntriesToCategory = useCallback((entryIds: string[], targetCategoryId: string) => {
     const idSet = new Set(entryIds);
-    setData((d) => ({
+    commit((d) => ({
       ...d,
       entries: d.entries.map((e) => (idSet.has(e.id) ? { ...e, categoryId: targetCategoryId } : e)),
     }));
@@ -248,7 +279,7 @@ export function useAppData(userId: string | null) {
 
   /** Groups a category's own entries by name (stripping trailing numbers) into new subcategories. */
   const splitIntoSubcategories = useCallback((categoryId: string) => {
-    setData((d) => {
+    commit((d) => {
       const direct = d.entries.filter((e) => e.categoryId === categoryId);
       const groups = groupEntriesForSplit(direct);
       if (groups.length === 0) return d;
@@ -283,34 +314,34 @@ export function useAppData(userId: string | null) {
       targetCurrency,
       savedAmount: 0,
     };
-    setData((d) => ({ ...d, goals: [...d.goals, goal] }));
+    commit((d) => ({ ...d, goals: [...d.goals, goal] }));
     return goal;
   }, []);
 
   const editGoal = useCallback((id: string, updates: Partial<Omit<Goal, "id">>) => {
-    setData((d) => ({
+    commit((d) => ({
       ...d,
       goals: d.goals.map((g) => (g.id === id ? { ...g, ...updates } : g)),
     }));
   }, []);
 
   const deleteGoal = useCallback((id: string) => {
-    setData((d) => ({ ...d, goals: d.goals.filter((g) => g.id !== id) }));
+    commit((d) => ({ ...d, goals: d.goals.filter((g) => g.id !== id) }));
   }, []);
 
   const contributeToGoal = useCallback((id: string, amount: number) => {
-    setData((d) => ({
+    commit((d) => ({
       ...d,
       goals: d.goals.map((g) => (g.id === id ? { ...g, savedAmount: Math.max(0, g.savedAmount + amount) } : g)),
     }));
   }, []);
 
   const replaceAll = useCallback((next: AppData) => {
-    setData(next);
+    commit(() => next);
   }, []);
 
   const resetAll = useCallback(() => {
-    setData({ settings: null, groups: [], categories: [], entries: [], goals: [] });
+    commit(() => ({ settings: null, groups: [], categories: [], entries: [], goals: [] }));
   }, []);
 
   const syncNow = useCallback(async () => {
@@ -329,6 +360,8 @@ export function useAppData(userId: string | null) {
 
   return {
     data,
+    canUndo,
+    undo,
     syncStatus,
     syncError,
     cloudUpdatedAt,

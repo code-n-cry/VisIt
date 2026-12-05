@@ -141,6 +141,27 @@
   position: relative;
 }
 
+.undo-btn {
+  border: 1px solid var(--border);
+  background: var(--surface-1);
+  border-radius: 8px;
+  height: 34px;
+  padding: 0 10px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  box-shadow: var(--shadow-sm);
+}
+
+.undo-btn:hover:not(:disabled) {
+  color: var(--text-primary);
+  border-color: var(--baseline);
+}
+
+.undo-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 .icon-btn {
   border: 1px solid var(--border);
   background: var(--surface-1);

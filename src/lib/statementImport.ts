@@ -1,8 +1,26 @@
 import { toIsoDate } from "./operationDate";
 import { readXlsxRows } from "./xlsxRead";
 
+const MONTHS = [
+  "Январь",
+  "Февраль",
+  "Март",
+  "Апрель",
+  "Май",
+  "Июнь",
+  "Июль",
+  "Август",
+  "Сентябрь",
+  "Октябрь",
+  "Ноябрь",
+  "Декабрь",
+];
+
 export interface ImportedExpense {
+  /** Month bucket, for example «Сентябрь». */
   category: string;
+  /** Spending type placed under that month. */
+  subcategory: string;
   name: string;
   amount: number;
   currency: string;
@@ -116,7 +134,8 @@ export function parseBankStatement(data: Uint8Array, fallbackCurrency: string): 
     const classified = classifyExpense(operation.description, operation.bankCategory);
     if (classified.category === "Переводы") continue;
     expenses.push({
-      category: classified.category,
+      category: monthName(operation.createdAt),
+      subcategory: classified.category,
       name: classified.name,
       amount: Math.abs(operation.amount),
       currency,
@@ -124,7 +143,7 @@ export function parseBankStatement(data: Uint8Array, fallbackCurrency: string): 
     });
   }
 
-  expenses.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.name.localeCompare(b.name, "ru"));
+  expenses.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.name.localeCompare(b.name, "ru"));
   return {
     expenses,
     categoryCount: new Set(expenses.map((expense) => expense.category)).size,
@@ -197,6 +216,11 @@ function parseSignedAmount(value: string): number | null {
   const amount = Number(cleaned.replace(/[^0-9.]/g, ""));
   if (!Number.isFinite(amount) || amount === 0) return null;
   return negative ? -amount : amount;
+}
+
+function monthName(iso: string): string {
+  const month = Number(iso.slice(5, 7));
+  return MONTHS[month - 1] ?? "Без даты";
 }
 
 function isCancelled(status: string): boolean {
