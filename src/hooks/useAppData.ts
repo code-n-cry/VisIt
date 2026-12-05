@@ -162,15 +162,45 @@ export function useAppData(userId: string | null) {
     [],
   );
 
-  const addEntries = useCallback((items: Omit<Entry, "id" | "createdAt">[]) => {
+  const addEntries = useCallback((items: (Omit<Entry, "id" | "createdAt"> & { createdAt?: string })[]) => {
     const createdAt = new Date().toISOString();
     const newEntries: Entry[] = items.map((item) => ({
       ...item,
       id: makeId(),
-      createdAt,
+      createdAt: item.createdAt ?? createdAt,
     }));
     setData((d) => ({ ...d, entries: [...d.entries, ...newEntries] }));
   }, []);
+
+  const importExpenses = useCallback(
+    (items: { category: string; name: string; amount: number; currency: string; createdAt: string }[]) => {
+      setData((d) => {
+        const categories = [...d.categories];
+        const byName = new Map(categories.map((category) => [category.name.toLowerCase(), category]));
+        const entries = [...d.entries];
+        for (const item of items) {
+          const key = item.category.trim().toLowerCase();
+          let category = byName.get(key);
+          if (!category) {
+            category = { id: makeId(), name: item.category.trim(), parentId: null, banned: false };
+            categories.push(category);
+            byName.set(key, category);
+          }
+          entries.push({
+            id: makeId(),
+            categoryId: category.id,
+            groupId: null,
+            name: item.name,
+            amount: item.amount,
+            currency: item.currency,
+            createdAt: item.createdAt,
+          });
+        }
+        return { ...d, categories, entries };
+      });
+    },
+    [],
+  );
 
   const deleteEntry = useCallback((id: string) => {
     setData((d) => ({ ...d, entries: d.entries.filter((e) => e.id !== id) }));
@@ -311,6 +341,7 @@ export function useAppData(userId: string | null) {
     toggleCategoryBanned,
     addEntry,
     addEntries,
+    importExpenses,
     deleteEntry,
     updateEntry,
     deleteCategory,

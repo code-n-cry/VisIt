@@ -1,3 +1,5 @@
+import { toIsoDate } from "./operationDate";
+
 export interface CsvImportRow {
   date: string;
   name: string;
@@ -89,9 +91,7 @@ function parseAmount(value: string): number | null {
 }
 
 function parseDate(value: string): string {
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return new Date().toISOString();
-  return d.toISOString();
+  return toIsoDate(value) ?? new Date().toISOString();
 }
 
 export function parseBankCsv(text: string, fallbackCurrency: string): CsvImportRow[] {

@@ -1032,6 +1032,28 @@
   font-size: 12px;
 }
 
+.entry-month-heading,
+.entry-date-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: baseline;
+}
+
+.entry-month-heading {
+  padding: 12px 14px 2px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.entry-date-heading {
+  padding: 8px 14px 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
 .group-add-form {
   display: flex;
   gap: 8px;

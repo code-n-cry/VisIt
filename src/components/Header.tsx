@@ -8,7 +8,7 @@ interface Props {
   onChangeCurrency: (code: string) => void;
   onExport: () => void;
   onImport: (file: File) => void;
-  onImportCsv: (file: File) => void;
+  onImportStatement: (file: File) => void;
   onReset: () => void;
 }
 
@@ -18,7 +18,7 @@ export function Header({
   onChangeCurrency,
   onExport,
   onImport,
-  onImportCsv,
+  onImportStatement,
   onReset,
 }: Props) {
   const [open, setOpen] = useState(false);
@@ -100,16 +100,17 @@ export function Header({
                 csvRef.current?.click();
               }}
             >
-              Импорт CSV
+              Импорт выписки
             </button>
             <input
               ref={csvRef}
               type="file"
-              accept=".csv,text/csv"
+              accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+              aria-label="Импорт выписки"
               style={{ display: "none" }}
               onChange={(e) => {
                 const file = e.target.files?.[0];
-                if (file) onImportCsv(file);
+                if (file) onImportStatement(file);
                 e.target.value = "";
                 setOpen(false);
               }}

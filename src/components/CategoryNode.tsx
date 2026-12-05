@@ -8,6 +8,66 @@ import { flattenTree, getChildren, getSubtreeIds } from "../lib/categoryTree";
 import { groupEntriesForSplit } from "../lib/autoGroup";
 import { CategoryBreakdown } from "./CategoryBreakdown";
 
+interface DayGroup {
+  key: string;
+  label: string;
+  total: number;
+  entries: Entry[];
+}
+
+interface MonthGroup {
+  key: string;
+  label: string;
+  total: number;
+  days: DayGroup[];
+}
+
+function groupEntriesByDate(
+  entries: Entry[],
+  displayCurrency: string,
+  rates: Record<string, number> | null,
+): MonthGroup[] {
+  const sorted = [...entries].sort(
+    (a, b) => b.createdAt.localeCompare(a.createdAt) || a.name.localeCompare(b.name, "ru"),
+  );
+  const months: MonthGroup[] = [];
+  for (const entry of sorted) {
+    const dayKey = entry.createdAt.slice(0, 10);
+    const monthKey = dayKey.slice(0, 7);
+    const amount = convert(entry.amount, entry.currency, displayCurrency, rates ?? {});
+    let month = months.find((item) => item.key === monthKey);
+    if (!month) {
+      month = { key: monthKey, label: formatMonthLabel(monthKey), total: 0, days: [] };
+      months.push(month);
+    }
+    month.total += amount;
+    let day = month.days.find((item) => item.key === dayKey);
+    if (!day) {
+      day = { key: dayKey, label: formatDayLabel(dayKey), total: 0, entries: [] };
+      month.days.push(day);
+    }
+    day.total += amount;
+    day.entries.push(entry);
+  }
+  return months;
+}
+
+function formatMonthLabel(monthKey: string): string {
+  const [year, month] = monthKey.split("-").map(Number);
+  const formatted = new Intl.DateTimeFormat("ru-RU", { month: "long", year: "numeric", timeZone: "UTC" }).format(
+    new Date(Date.UTC(year, month - 1, 1)),
+  );
+  const cleaned = formatted.replace(/\s*г\./g, "").trim();
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+}
+
+function formatDayLabel(dayKey: string): string {
+  const [year, month, day] = dayKey.split("-").map(Number);
+  return new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", timeZone: "UTC" }).format(
+    new Date(Date.UTC(year, month - 1, day)),
+  );
+}
+
 interface Props {
   category: Category;
   categories: Category[];
@@ -69,6 +129,8 @@ export function CategoryNode({
   );
   const color = categoryColorVar(category.id, orderedIds);
   const splitGroups = groupEntriesForSplit(ownEntries);
+  const dateGroups = groupEntriesByDate(ownEntries, displayCurrency, rates);
+  const showDateGroups = ownEntries.length >= 2;
 
   /** Everywhere this category could move to without creating a cycle: the whole tree minus its own subtree. */
   const reparentTargets = flattenTree(categories).filter((t) => !subtreeIds.has(t.category.id));
@@ -157,6 +219,58 @@ export function CategoryNode({
     setEditingEntryDateId(null);
   }
 
+  function renderEntry(entry: Entry) {
+    const converted = convert(entry.amount, entry.currency, displayCurrency, rates ?? {});
+    const showConverted = entry.currency !== displayCurrency;
+    const checked = selectedEntryIds.has(entry.id);
+    return (
+      <div className={`entry-row${checked ? " is-selected" : ""}`} key={entry.id}>
+        <input
+          type="checkbox"
+          className="entry-checkbox"
+          aria-label={`Выбрать «${entry.name}»`}
+          checked={checked}
+          onChange={() => toggleEntrySelected(entry.id)}
+        />
+        <span className="entry-name">{entry.name}</span>
+        {editingEntryDateId === entry.id ? (
+          <span className="entry-date-editor">
+            <input
+              className="input entry-date-input"
+              type="date"
+              aria-label={`Дата траты «${entry.name}»`}
+              value={entryDateDraft}
+              onChange={(e) => setEntryDateDraft(e.target.value)}
+            />
+            <button type="button" className="icon-btn-sm" aria-label="Сохранить дату" onClick={() => saveEntryDate(entry.id)}>
+              ✓
+            </button>
+            <button type="button" className="icon-btn-sm" aria-label="Отменить изменение даты" onClick={() => setEditingEntryDateId(null)}>
+              ✕
+            </button>
+          </span>
+        ) : (
+          <button
+            type="button"
+            className="entry-date"
+            aria-label={`Изменить дату траты «${entry.name}»`}
+            title="Изменить дату"
+            onClick={() => startEditingEntryDate(entry)}
+          >
+            {new Intl.DateTimeFormat("ru-RU", { day: "2-digit", month: "short", timeZone: "UTC" }).format(new Date(entry.createdAt))}
+          </button>
+        )}
+        <span>
+          <span className="entry-amount">{formatAmount(entry.amount, entry.currency)}</span>
+          {showConverted && <div className="entry-converted">≈ {formatAmount(converted, displayCurrency)}</div>}
+        </span>
+        <button type="button" className="delete-btn" aria-label={`Удалить «${entry.name}»`} onClick={() => onDeleteEntry(entry.id)}>
+          ✕
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div className={`category-card${category.banned ? " category-card--banned" : ""}`}>
       <div className="category-card-head">
@@ -233,72 +347,35 @@ export function CategoryNode({
 
       <div className={`entry-list${isOpen ? " is-open" : ""}`}>
         <div className="entry-list-inner">
-          <CategoryBreakdown entries={ownEntries} displayCurrency={displayCurrency} rates={rates} color={color} />
-
           {ownEntries.length === 0 && children.length === 0 ? (
             <div className="entry-row">
               <span className="entry-name hint">Пока нет трат в этой категории</span>
             </div>
+          ) : showDateGroups ? (
+            dateGroups.map((month) => (
+              <div key={month.key} className="entry-month-group">
+                {dateGroups.length > 1 && (
+                  <div className="entry-month-heading">
+                    <span>{month.label}</span>
+                    <span>{formatAmount(month.total, displayCurrency)}</span>
+                  </div>
+                )}
+                {month.days.map((day) => (
+                  <div key={day.key} className="entry-date-group">
+                    <div className="entry-date-heading">
+                      <span>{day.label}</span>
+                      <span>{formatAmount(day.total, displayCurrency)}</span>
+                    </div>
+                    {day.entries.map((entry) => renderEntry(entry))}
+                  </div>
+                ))}
+              </div>
+            ))
           ) : (
-            ownEntries.map((entry) => {
-              const converted = convert(entry.amount, entry.currency, displayCurrency, rates ?? {});
-              const showConverted = entry.currency !== displayCurrency;
-              const checked = selectedEntryIds.has(entry.id);
-              return (
-                <div className={`entry-row${checked ? " is-selected" : ""}`} key={entry.id}>
-                  <input
-                    type="checkbox"
-                    className="entry-checkbox"
-                    aria-label={`Выбрать «${entry.name}»`}
-                    checked={checked}
-                    onChange={() => toggleEntrySelected(entry.id)}
-                  />
-                  <span className="entry-name">{entry.name}</span>
-                  {editingEntryDateId === entry.id ? (
-                    <span className="entry-date-editor">
-                      <input
-                        className="input entry-date-input"
-                        type="date"
-                        aria-label={`Дата траты «${entry.name}»`}
-                        value={entryDateDraft}
-                        onChange={(e) => setEntryDateDraft(e.target.value)}
-                      />
-                      <button type="button" className="icon-btn-sm" aria-label="Сохранить дату" onClick={() => saveEntryDate(entry.id)}>
-                        ✓
-                      </button>
-                      <button type="button" className="icon-btn-sm" aria-label="Отменить изменение даты" onClick={() => setEditingEntryDateId(null)}>
-                        ✕
-                      </button>
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      className="entry-date"
-                      aria-label={`Изменить дату траты «${entry.name}»`}
-                      title="Изменить дату"
-                      onClick={() => startEditingEntryDate(entry)}
-                    >
-                      {new Intl.DateTimeFormat("ru-RU", { day: "2-digit", month: "short", timeZone: "UTC" }).format(new Date(entry.createdAt))}
-                    </button>
-                  )}
-                  <span>
-                    <span className="entry-amount">{formatAmount(entry.amount, entry.currency)}</span>
-                    {showConverted && (
-                      <div className="entry-converted">≈ {formatAmount(converted, displayCurrency)}</div>
-                    )}
-                  </span>
-                  <button
-                    type="button"
-                    className="delete-btn"
-                    aria-label={`Удалить «${entry.name}»`}
-                    onClick={() => onDeleteEntry(entry.id)}
-                  >
-                    ✕
-                  </button>
-                </div>
-              );
-            })
+            ownEntries.map((entry) => renderEntry(entry))
           )}
+
+          <CategoryBreakdown entries={ownEntries} displayCurrency={displayCurrency} rates={rates} color={color} />
 
           {selectedEntryIds.size > 0 && (
             <div className="selection-toolbar">

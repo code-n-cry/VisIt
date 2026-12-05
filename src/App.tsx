@@ -16,7 +16,24 @@ import { CategoryList } from "./components/CategoryList";
 import { CurrencyConverter } from "./components/CurrencyConverter";
 import { exportDataAsJson, parseImportedJson } from "./lib/storage";
 import { parseBankCsv } from "./lib/csvImport";
+import { parseBankStatement } from "./lib/statementImport";
 import { useAuth } from "./hooks/useAuth";
+
+function categoryPrepositional(count: number): string {
+  const abs = Math.abs(count) % 100;
+  const last = abs % 10;
+  if (last === 1 && abs !== 11) return "категории";
+  return "категориям";
+}
+
+function plural(count: number, one: string, few: string, many: string): string {
+  const abs = Math.abs(count) % 100;
+  const last = abs % 10;
+  if (abs > 10 && abs < 20) return many;
+  if (last === 1) return one;
+  if (last >= 2 && last <= 4) return few;
+  return many;
+}
 
 function App() {
   const auth = useAuth();
@@ -33,7 +50,7 @@ function App() {
     editCategory,
     toggleCategoryBanned,
     addEntry,
-    addEntries,
+    importExpenses,
     deleteEntry,
     updateEntry,
     deleteCategory,
@@ -95,36 +112,44 @@ function App() {
     }
   }
 
-  async function handleImportCsv(file: File) {
+  async function handleImportStatement(file: File) {
     setImportError(null);
     setImportNotice(null);
     try {
-      const text = await file.text();
-      const rows = parseBankCsv(text, displayCurrency);
+      const isWorkbook =
+        file.name.toLowerCase().endsWith(".xlsx") ||
+        file.type.includes("spreadsheet") ||
+        file.type.includes("excel");
+      if (isWorkbook) {
+        const result = parseBankStatement(new Uint8Array(await file.arrayBuffer()), displayCurrency);
+        if (result.expenses.length === 0) {
+          setImportNotice("В выписке не нашлось трат. Переводы и поступления не включены.");
+          return;
+        }
+        importExpenses(result.expenses);
+        setImportNotice(
+          `Импортировано ${result.expenses.length} ${plural(result.expenses.length, "трата", "траты", "трат")} по ${result.categoryCount} ${categoryPrepositional(result.categoryCount)}. Переводы и поступления не включены.`,
+        );
+        return;
+      }
+
+      const rows = parseBankCsv(await file.text(), displayCurrency);
       if (rows.length === 0) {
         setImportNotice("Не удалось распознать строки в CSV.");
         return;
       }
-
-      const entriesToAdd = rows.map((row) => {
-        const existing = data.categories.find(
-          (c) => c.name.toLowerCase() === row.category.toLowerCase(),
-        );
-        const category = existing ?? addCategory(row.category);
-        return {
-          categoryId: category.id,
-          groupId: null as string | null,
+      importExpenses(
+        rows.map((row) => ({
+          category: row.category,
           name: row.name,
           amount: row.amount,
           currency: row.currency,
           createdAt: row.date,
-        };
-      });
-
-      addEntries(entriesToAdd);
-      setImportNotice(`Импортировано ${entriesToAdd.length} трат из CSV.`);
+        })),
+      );
+      setImportNotice(`Импортировано ${rows.length} ${plural(rows.length, "трата", "траты", "трат")} из CSV.`);
     } catch (err) {
-      setImportError(err instanceof Error ? err.message : "Не удалось прочитать CSV");
+      setImportError(err instanceof Error ? err.message : "Не удалось прочитать выписку");
     }
   }
 
@@ -143,7 +168,7 @@ function App() {
         onChangeCurrency={(code) => setSettings({ ...data.settings!, displayCurrency: code })}
         onExport={handleExport}
         onImport={handleImport}
-        onImportCsv={handleImportCsv}
+        onImportStatement={handleImportStatement}
         onReset={resetAll}
       />
 
